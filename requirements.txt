@@ -1,0 +1,36 @@
+# Dependências travadas da imagem. Gere de novo com:
+#   uv pip compile pyproject.toml --python-version 3.15 -o requirements.txt
+anyio==4.16.0
+    # via httpx
+boto3==1.45.5
+    # via dlh-ingest (pyproject.toml)
+botocore==1.45.5
+    # via
+    #   boto3
+    #   s3transfer
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
+h11==0.16.0
+    # via httpcore
+httpcore==1.0.9
+    # via httpx
+httpx==0.29.0
+    # via dlh-ingest (pyproject.toml)
+idna==3.22
+    # via
+    #   anyio
+    #   httpx
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
+python-dateutil==4.0.0
+    # via botocore
+s3transfer==0.19.4
+    # via boto3
+tzdata==2026.6
+    # via python-dateutil
+urllib3==2.8.1
+    # via botocore

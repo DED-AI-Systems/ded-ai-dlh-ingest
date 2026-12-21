@@ -1,0 +1,133 @@
+"""Linha de comando.
+
+    dlh-ingest list
+    dlh-ingest run --all                       # padrão da imagem (CMD)
+    dlh-ingest run --source rfb_cnpj --ref 2026-11 --entity empresas --entity socios
+    dlh-ingest run --source aneel_tarifas --dry-run
+
+Localmente, as variáveis vêm do .env da pasta atual (veja .env.example).
+
+Código de saída: 0 se todas as fontes terminaram sem erro, 1 caso contrário. As demais
+fontes continuam rodando quando uma falha.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+
+from dlh_ingest import __version__
+from dlh_ingest.config import Settings, load_dotenv
+from dlh_ingest.http import build_client
+from dlh_ingest.runner import run_source
+from dlh_ingest.sources import SOURCES, RunContext
+from dlh_ingest.storage import build_sink
+
+log = logging.getLogger("dlh_ingest")
+
+
+class JsonFormatter(logging.Formatter):
+    """Uma linha JSON por log: fácil de filtrar no CloudWatch Logs Insights."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": record.getMessage(),
+        }
+        if record.exc_info:
+            payload["exc"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False)
+
+
+def setup_logging(level: str, fmt: str) -> None:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(
+        JsonFormatter()
+        if fmt == "json"
+        else logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    )
+    root = logging.getLogger()
+    root.handlers[:] = [handler]
+    root.setLevel(level.upper())
+    for noisy in ("botocore", "boto3", "s3transfer", "urllib3", "httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="dlh-ingest", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--log-level", default="INFO")
+    parser.add_argument("--log-format", choices=["json", "text"], default="json")
+    parser.add_argument(
+        "--env-file",
+        default=".env",
+        help="arquivo .env para rodar localmente (padrão: .env, se existir; '' desliga)",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("list", help="lista as fontes disponíveis")
+
+    run = sub.add_parser("run", help="extrai uma ou mais fontes para a landing")
+    target = run.add_mutually_exclusive_group(required=True)
+    target.add_argument(
+        "--all", action="store_true", help="todas as fontes (ou só as de INGEST_SOURCES, se definida)"
+    )
+    target.add_argument(
+        "--source",
+        action="append",
+        choices=sorted(SOURCES),
+        dest="sources",
+        help="fonte a executar; pode repetir",
+    )
+    run.add_argument("--ref", help="referência YYYY-MM para fontes mensais (rfb_cnpj, ccee_consumo_horario)")
+    run.add_argument(
+        "--entity",
+        action="append",
+        default=[],
+        dest="entities",
+        help="filtra entidades (ex.: rfb_cnpj: empresas, socios); pode repetir",
+    )
+    run.add_argument("--force", action="store_true", help="regrava mesmo se a origem não mudou")
+    run.add_argument("--dry-run", action="store_true", help="só mostra o que seria baixado")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.env_file:
+        load_dotenv(args.env_file)
+    setup_logging(args.log_level, args.log_format)
+
+    if args.command == "list":
+        for name, cls in sorted(SOURCES.items()):
+            print(f"{name:24} {cls.description}")
+        return 0
+
+    settings = Settings.from_env()
+    names = args.sources or settings.enabled_sources or sorted(SOURCES)
+    unknown = [n for n in names if n not in SOURCES]
+    if unknown:
+        log.error("fontes desconhecidas: %s (disponíveis: %s)", unknown, sorted(SOURCES))
+        return 2
+
+    sink = build_sink(settings)
+    results = []
+    with build_client(settings) as client:
+        ctx = RunContext(settings=settings, client=client, ref=args.ref, entities=args.entities)
+        for name in names:
+            log.info("iniciando %s", name)
+            result = run_source(SOURCES[name](), ctx, sink, force=args.force, dry_run=args.dry_run)
+            log.info("resumo %s", json.dumps(result.as_dict(), ensure_ascii=False))
+            results.append(result)
+
+    failed = [r.source for r in results if not r.ok]
+    if failed:
+        log.error("fontes com erro: %s", failed)
+        return 1
+    return 0

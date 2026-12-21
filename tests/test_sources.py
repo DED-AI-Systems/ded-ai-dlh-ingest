@@ -169,3 +169,11 @@ def test_timeutil_is_utc_minus_3():
 
     assert now().utcoffset().total_seconds() == -3 * 3600
     assert to_local(datetime(2026, 12, 21, 20, 0, tzinfo=UTC)).isoformat() == "2026-12-21T17:00:00-03:00"
+
+
+def test_local_iso_converts_source_timestamps():
+    from dlh_ingest.timeutil import local_iso
+
+    assert local_iso("Sun, 13 Dec 2026 18:32:24 GMT") == "2026-12-13T15:32:24-03:00"
+    assert local_iso("2026-12-18T10:11:12") == "2026-12-18T07:11:12-03:00"
+    assert local_iso(None) is None and local_iso("xyz") == "xyz"

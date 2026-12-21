@@ -18,7 +18,7 @@ from datetime import date, datetime
 
 from dlh_ingest.sources.base import DownloadItem, RunContext, Source
 from dlh_ingest.sources.ckan import CkanClient
-from dlh_ingest.timeutil import to_local, today
+from dlh_ingest.timeutil import local_iso, to_local, today
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +40,11 @@ class AneelTarifas(Source):
     description = "ANEEL: tarifas homologadas das distribuidoras (snapshot)"
     fonte = "aneel"
     entidade = "tarifas_homologadas_distribuidoras"
+
+    publisher = "Agência Nacional de Energia Elétrica (ANEEL)"
+    homepage = f"{CKAN_URL}/dataset/{PACKAGE}"
+    update_frequency = "diária (snapshot completo)"
+    file_format = "CSV UTF-8, separador ';', com cabeçalho"
 
     def plan(self, ctx: RunContext) -> list[DownloadItem]:
         fmt = ctx.settings.aneel_tarifas_format
@@ -66,6 +71,15 @@ class AneelTarifas(Source):
             url=res["url"],
             version=version,
             size=res.get("size"),
+            source_metadata={
+                "ckan_portal": CKAN_URL,
+                "ckan_package": PACKAGE,
+                "ckan_resource_id": res.get("id"),
+                "ckan_resource_name": res.get("name"),
+                "format": res.get("format"),
+                "last_modified": local_iso(res.get("last_modified") or res.get("metadata_modified")),
+                "license": package.get("license_title") or package.get("license_id") or None,
+            },
         )
         log.info("aneel_tarifas: %s atualizado em %s", filename, item.dt)
         return [item]

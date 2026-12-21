@@ -33,11 +33,23 @@ class Sink(Protocol):
 
     def get_version(self, key: str) -> str | None: ...
 
-    def put_stream(self, key: str, chunks: Iterable[bytes], *, version: str, source_url: str) -> int: ...
+    def put_stream(
+        self,
+        key: str,
+        chunks: Iterable[bytes],
+        *,
+        version: str,
+        source_url: str,
+        extra: dict[str, str] | None = None,
+    ) -> int: ...
 
     def read_text(self, key: str) -> str | None: ...
 
     def write_text(self, key: str, text: str) -> None: ...
+
+    def list_keys(self, prefix: str) -> Iterator[str]: ...
+
+    def delete(self, key: str) -> None: ...
 
 
 class IterStream(io.RawIOBase):
@@ -92,13 +104,23 @@ class S3Sink:
             raise
         return head.get("Metadata", {}).get(VERSION_KEY)
 
-    def put_stream(self, key: str, chunks: Iterable[bytes], *, version: str, source_url: str) -> int:
+    def put_stream(
+        self,
+        key: str,
+        chunks: Iterable[bytes],
+        *,
+        version: str,
+        source_url: str,
+        extra: dict[str, str] | None = None,
+    ) -> int:
         stream = IterStream(chunks)
+        metadata = {VERSION_KEY: version, URL_KEY: source_url[:1024], **(extra or {})}
         self.s3.upload_fileobj(
             io.BufferedReader(stream, buffer_size=1024 * 1024),
             self.bucket,
             key,
-            ExtraArgs={"Metadata": {VERSION_KEY: version, URL_KEY: source_url[:1024]}},
+            # ChecksumAlgorithm: o S3 confere a integridade de cada parte do upload.
+            ExtraArgs={"Metadata": metadata, "ChecksumAlgorithm": "SHA256"},
             Config=self.transfer,
         )
         return stream.bytes_read
@@ -119,6 +141,15 @@ class S3Sink:
             Bucket=self.bucket, Key=key, Body=text.encode("utf-8"), ContentType="application/json"
         )
 
+    def list_keys(self, prefix: str) -> Iterator[str]:
+        paginator = self.s3.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+            for obj in page.get("Contents", []):
+                yield obj["Key"]
+
+    def delete(self, key: str) -> None:
+        self.s3.delete_object(Bucket=self.bucket, Key=key)
+
 
 class LocalSink:
     """Grava em disco, com um <arquivo>.meta.json ao lado guardando a versão da origem."""
@@ -138,7 +169,15 @@ class LocalSink:
             return None
         return json.loads(meta.read_text(encoding="utf-8")).get(VERSION_KEY)
 
-    def put_stream(self, key: str, chunks: Iterable[bytes], *, version: str, source_url: str) -> int:
+    def put_stream(
+        self,
+        key: str,
+        chunks: Iterable[bytes],
+        *,
+        version: str,
+        source_url: str,
+        extra: dict[str, str] | None = None,
+    ) -> int:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".part")
@@ -149,7 +188,9 @@ class LocalSink:
                 written += len(chunk)
         tmp.replace(path)
         meta = path.with_name(path.name + ".meta.json")
-        meta.write_text(json.dumps({VERSION_KEY: version, URL_KEY: source_url}), encoding="utf-8")
+        meta.write_text(
+            json.dumps({VERSION_KEY: version, URL_KEY: source_url, **(extra or {})}), encoding="utf-8"
+        )
         return written
 
     def read_text(self, key: str) -> str | None:
@@ -160,6 +201,19 @@ class LocalSink:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+
+    def list_keys(self, prefix: str) -> Iterator[str]:
+        if not self.root.exists():
+            return
+        for path in sorted(self.root.rglob("*")):
+            key = path.relative_to(self.root).as_posix()
+            if path.is_file() and key.startswith(prefix) and not key.endswith((".meta.json", ".part")):
+                yield key
+
+    def delete(self, key: str) -> None:
+        path = self._path(key)
+        path.unlink(missing_ok=True)
+        path.with_name(path.name + ".meta.json").unlink(missing_ok=True)
 
 
 def build_sink(settings) -> Sink:

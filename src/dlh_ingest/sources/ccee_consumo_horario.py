@@ -23,6 +23,7 @@ from datetime import date
 
 from dlh_ingest.sources.base import DownloadItem, RunContext, Source, parse_ref
 from dlh_ingest.sources.ckan import CkanClient
+from dlh_ingest.timeutil import local_iso
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +50,11 @@ class CceeConsumoHorario(Source):
     description = "CCEE: consumo horário por perfil de agente (mensal)"
     fonte = "ccee"
     entidade = PACKAGE
+
+    publisher = "Câmara de Comercialização de Energia Elétrica (CCEE)"
+    homepage = f"{CKAN_URL}/dataset/{PACKAGE}"
+    update_frequency = "mensal (recontabilizações refazem meses anteriores)"
+    file_format = "CSV compactado (GZIP), um arquivo por mês de referência"
 
     def plan(self, ctx: RunContext) -> list[DownloadItem]:
         ckan = CkanClient(CKAN_URL, ctx.client, retries=ctx.settings.http_retries)
@@ -84,6 +90,15 @@ class CceeConsumoHorario(Source):
                     url=res["url"],
                     version=version,
                     size=res.get("size"),
+                    source_metadata={
+                        "ckan_portal": CKAN_URL,
+                        "ckan_package": PACKAGE,
+                        "ckan_resource_id": res.get("id"),
+                        "ckan_resource_name": res.get("name"),
+                        "format": res.get("format"),
+                        "last_modified": local_iso(res.get("last_modified") or res.get("metadata_modified")),
+                        "license": package.get("license_title") or package.get("license_id") or None,
+                    },
                 )
             )
         log.info("ccee_consumo_horario: meses %s", [m.strftime("%Y-%m") for m in months])

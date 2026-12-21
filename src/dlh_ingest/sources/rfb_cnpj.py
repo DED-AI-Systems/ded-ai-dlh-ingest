@@ -22,6 +22,7 @@ from urllib.parse import unquote
 
 from dlh_ingest.http import with_retry
 from dlh_ingest.sources.base import DownloadItem, RunContext, Source, parse_ref, slug
+from dlh_ingest.timeutil import local_iso
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class DavEntry:
     is_dir: bool
     size: int | None
     etag: str | None
+    last_modified: str | None = None
 
 
 def parse_propfind(xml_text: str) -> list[DavEntry]:
@@ -56,6 +58,7 @@ def parse_propfind(xml_text: str) -> list[DavEntry]:
         is_dir = prop.find(f"{DAV}resourcetype/{DAV}collection") is not None
         size = prop.findtext(f"{DAV}getcontentlength")
         etag = prop.findtext(f"{DAV}getetag")
+        last_modified = prop.findtext(f"{DAV}getlastmodified")
         entries.append(
             DavEntry(
                 href=href,
@@ -63,6 +66,7 @@ def parse_propfind(xml_text: str) -> list[DavEntry]:
                 is_dir=is_dir,
                 size=int(size) if size else None,
                 etag=etag.strip('"') if etag else None,
+                last_modified=last_modified,
             )
         )
     return entries
@@ -78,6 +82,11 @@ class RfbCnpj(Source):
     name = "rfb_cnpj"
     description = "Receita Federal: dados abertos do CNPJ (mensal, ~8 GB)"
     fonte = "rfb"
+
+    publisher = "Receita Federal do Brasil (RFB)"
+    homepage = "https://arquivos.receitafederal.gov.br/index.php/s/gn672Ad4CF8N6TK"
+    update_frequency = "mensal"
+    file_format = "ZIP com CSV latin1, separador ';', sem cabeçalho (layout oficial da RFB)"
 
     def _list(self, ctx: RunContext, path: str) -> list[DavEntry]:
         token = ctx.settings.rfb_cnpj_share_token
@@ -128,6 +137,12 @@ class RfbCnpj(Source):
                     version=f"{entry.etag}:{entry.size}",
                     size=entry.size,
                     auth=(token, ""),
+                    source_metadata={
+                        "webdav_path": f"{CNPJ_DIR}/{month}/{entry.name}",
+                        "webdav_etag": entry.etag,
+                        "last_modified": local_iso(entry.last_modified),
+                        "reference_month": month,
+                    },
                 )
             )
         log.info("rfb_cnpj: mês %s, %d arquivos", month, len(items))

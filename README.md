@@ -36,36 +36,52 @@ WebDAV, `id`/`last_modified` no CKAN). Se a versão não mudou, o arquivo é pul
 o Airflow pode rodar o job todo dia: o CNPJ só baixa quando sai um mês novo.
 `--force` regrava mesmo assim.
 
-### Manifesto da partição
+### Arquivo idêntico é ignorado
+
+Além da versão da origem, o conteúdo é comparado pelo **SHA-256** com a última cópia
+guardada do mesmo arquivo (lida dos manifestos da landing):
+
+| Situação | O que acontece | Resumo do log |
+|---|---|---|
+| Versão da origem igual à gravada | Não baixa | `skipped` |
+| Nova versão da origem, mesmo conteúdo, mesma partição | Dados intactos; o manifesto registra a nova versão e `checked_at` | `unchanged` |
+| Partição nova com conteúdo igual ao da última cópia (ex.: tabela de países igual no mês seguinte) | O objeto recém-baixado é apagado; o manifesto da partição registra `identical_to` com a chave da cópia original e `stored: false`. As próximas execuções nem baixam enquanto a versão da origem não mudar | `identical` |
+| Conteúdo diferente | Grava normalmente | `written` |
+
+`--force` desliga a deduplicação e grava assim mesmo. Uma partição só com arquivos
+idênticos fica apenas com o `_manifest.json`, e o refine não cria nada para ela (o dado já
+está no bronze, na partição da cópia original).
+
+> O CSV de tarifas da ANEEL traz a data de geração (`DatGeracaoConjuntoDados`) em todas as
+> linhas, então o conteúdo muda todo dia mesmo sem tarifa nova, e a comparação por SHA-256
+> não o considera idêntico.
+
+### Manifesto da partição (metadados)
 
 Cada partição da landing tem um `_manifest.json`
-(`<fonte>/<entidade>/dt=YYYY-MM-DD/_manifest.json`) com a origem, a versão, o tamanho e
-qual execução gravou cada arquivo:
+(`<fonte>/<entidade>/dt=YYYY-MM-DD/_manifest.json`, formato `manifest_version` 2.0):
 
-```json
-{
-  "fonte": "rfb", "entidade": "cnpj_cnaes", "dt": "2026-12-01",
-  "source": "rfb_cnpj",
-  "updated_at": "2026-12-21T17:01:43-03:00",
-  "batch_id": "<ID do job no AWS Batch>",
-  "files": {
-    "Cnaes.zip": {
-      "version": "f949685510cb5b9951416f252e35c051:22078",
-      "size": 22078,
-      "source_url": "https://arquivos.receitafederal.gov.br/.../2026-12/Cnaes.zip",
-      "ingested_at": "2026-12-21T17:01:43-03:00",
-      "batch_id": "<ID do job no AWS Batch>"
-    }
-  }
-}
-```
+| Seção | Conteúdo |
+|---|---|
+| `dataset` | `id` (`landing.<fonte>.<entidade>`), fonte, entidade, `dt`, URI da partição |
+| `contract` | contrato da fonte: `id`, `version`, publicador, URL, licença, frequência, formato do arquivo |
+| `last_run` | execução que alterou a partição: `batch_id`, `trigger` (airflow, aws_batch ou local), início, host, `aws_batch` (job, tentativa, fila, compute environment), `airflow` (DAG, run, task, tentativa) |
+| `last_code` | pacote e versão, repositório, `git_commit`, `git_ref`, `git_dirty` (local), imagem, data do build, Python e bibliotecas |
+| `totals` | arquivos e bytes da partição |
+| `files.<arquivo>` | versão na origem, `bytes`, **`sha256`**, URL, `source_metadata` (recurso do CKAN, ETag e caminho do WebDAV, licença, `last_modified`), `ingested_at` e `run` (batch_id, run do Airflow, commit, versão) de quem gravou |
 
-Ele só é regravado quando algum arquivo da partição muda (ou ainda não existe).
-Todos os horários (manifesto e logs) ficam em horário de Brasília (UTC-3, `America/Sao_Paulo`),
-mesmo com o container rodando em UTC; `DLH_TIMEZONE` muda o fuso. Arquivos
-que já estavam na landing antes do manifesto entram com `ingested_at` e `batch_id` nulos.
-O refine ignora arquivos que começam com `_` e grava o próprio `_manifest.json` no bronze,
-com o `batch_id` dele: os dois juntos dão a rastreabilidade da fonte até o bronze.
+- O SHA-256 é calculado durante o próprio download, e o upload no S3 usa o checksum
+  SHA-256 nativo (`ChecksumAlgorithm`) para conferir cada parte.
+- Cada objeto também leva no S3 os metadados `source-version`, `source-url`, `batch-id`,
+  `git-commit` e `job-version`.
+- O manifesto só é regravado quando algum arquivo da partição muda. Um arquivo que não
+  mudou mantém o histórico de quem o gravou. Manifestos do formato antigo são migrados.
+- Todos os horários ficam em UTC-3 (`America/Sao_Paulo`), inclusive os `last_modified`
+  vindos da origem; `DLH_TIMEZONE` muda o fuso.
+- Commit, branch, imagem e data do build chegam na imagem como build args do
+  `image.yml` (labels OCI + variáveis `DLH_*`). Rodando local, saem do próprio git.
+- O refine ignora arquivos que começam com `_` e copia daqui a origem de cada arquivo
+  para o manifesto do bronze (linhagem ponta a ponta).
 
 Os downloads vão direto para o S3 em streaming (upload multipart), sem passar pelo disco
 do job: o `Estabelecimentos0.zip` tem mais de 2 GB e cabe num job de 1 GB de memória.
@@ -86,7 +102,10 @@ src/dlh_ingest/
 ├── config.py               # variáveis de ambiente
 ├── http.py                 # cliente httpx + retry com backoff
 ├── runner.py               # planeja → pula o que não mudou → baixa → grava
+├── dedup.py                # ignora arquivo idêntico (SHA-256) à última cópia
 ├── manifest.py             # _manifest.json por partição da landing
+├── runinfo.py              # metadados de execução (Batch, Airflow) e de código (git, imagem)
+├── timeutil.py             # horários em UTC-3 (America/Sao_Paulo)
 ├── storage.py              # S3Sink (produção) e LocalSink (desenvolvimento)
 └── sources/
     ├── base.py             # contrato Source / DownloadItem

@@ -31,3 +31,19 @@ def to_local(value: datetime) -> datetime:
 
 def from_timestamp(seconds: float) -> datetime:
     return datetime.fromtimestamp(seconds, TZ)
+
+
+def local_iso(value: str | None) -> str | None:
+    """Horário vindo da origem (ISO do CKAN em UTC ou HTTP/WebDAV em GMT) em UTC-3 (ISO 8601)."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        from email.utils import parsedate_to_datetime
+
+        try:
+            parsed = parsedate_to_datetime(value)
+        except TypeError, ValueError:
+            return value  # formato desconhecido: grava como veio
+    return to_local(parsed).isoformat()

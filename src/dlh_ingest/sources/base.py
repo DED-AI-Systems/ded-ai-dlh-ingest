@@ -10,9 +10,7 @@ streaming, retry, upload). Para criar uma integração nova:
 
 from __future__ import annotations
 
-import os
 import re
-import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date
@@ -20,6 +18,7 @@ from datetime import date
 import httpx
 
 from dlh_ingest.config import Settings
+from dlh_ingest.runinfo import run_info
 
 
 @dataclass(frozen=True)
@@ -34,6 +33,8 @@ class DownloadItem:
     version: str
     size: int | None = None
     auth: tuple[str, str] | None = field(default=None, repr=False)
+    # Metadados da origem gravados no manifesto (recurso do CKAN, ETag do WebDAV, licença...).
+    source_metadata: dict = field(default_factory=dict, compare=False)
 
 
 @dataclass
@@ -44,12 +45,33 @@ class RunContext:
     ref: str | None = None
     entities: list[str] = field(default_factory=list)
     # ID da execução gravado nos manifestos: o job do AWS Batch ou um UUID local.
-    batch_id: str = field(default_factory=lambda: os.environ.get("AWS_BATCH_JOB_ID") or uuid.uuid4().hex)
+    batch_id: str = field(default_factory=lambda: run_info()["batch_id"])
 
 
 class Source(ABC):
     name: str
     description: str
+
+    # Contrato da fonte: quem publica, onde, licença e frequência. Vai para o manifesto
+    # de cada partição da landing. Mude contract_version quando o formato da fonte mudar.
+    contract_version: str = "1.0.0"
+    publisher: str = ""
+    homepage: str = ""
+    license: str | None = None
+    update_frequency: str = ""
+    file_format: str = ""
+
+    def contract(self) -> dict:
+        return {
+            "id": f"source.{self.name}",
+            "version": self.contract_version,
+            "publisher": self.publisher,
+            "homepage": self.homepage,
+            "license": self.license,
+            "update_frequency": self.update_frequency,
+            "file_format": self.file_format,
+            "description": self.description,
+        }
 
     @abstractmethod
     def plan(self, ctx: RunContext) -> list[DownloadItem]: ...

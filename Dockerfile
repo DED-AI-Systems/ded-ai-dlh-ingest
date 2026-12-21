@@ -30,6 +30,25 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY --from=build /opt/venv /opt/venv
 
+# Rastreabilidade: o GitHub Actions passa commit, branch, repositório, data e imagem.
+# Viram labels OCI e variáveis DLH_* que os manifestos (_manifest.json) gravam.
+ARG GIT_COMMIT=""
+ARG GIT_REF=""
+ARG GIT_REPOSITORY="DED-AI-Systems/ded-ai-dlh-ingest"
+ARG BUILD_DATE=""
+ARG IMAGE=""
+LABEL org.opencontainers.image.title="ded-ai-dlh-ingest" \
+      org.opencontainers.image.source="https://github.com/${GIT_REPOSITORY}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.ref.name="${GIT_REF}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
+ENV DLH_GIT_COMMIT="${GIT_COMMIT}" \
+    DLH_GIT_REF="${GIT_REF}" \
+    DLH_GIT_REPOSITORY="${GIT_REPOSITORY}" \
+    DLH_BUILD_DATE="${BUILD_DATE}" \
+    DLH_IMAGE="${IMAGE}" \
+    DLH_TIMEZONE="America/Sao_Paulo"
+
 USER 1000
 WORKDIR /tmp
 

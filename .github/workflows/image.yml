@@ -57,6 +57,11 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      # Data do build em UTC-3 (America/Sao_Paulo), gravada na imagem e nos manifestos.
+      - name: metadados do build
+        id: meta
+        run: echo "build_date=$(TZ=America/Sao_Paulo date --iso-8601=seconds)" >> "$GITHUB_OUTPUT"
+
       - name: build e push
         uses: docker/build-push-action@v6
         with:
@@ -64,6 +69,12 @@ jobs:
           platforms: linux/amd64
           push: true
           provenance: false
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            GIT_REF=${{ github.ref_name }}
+            GIT_REPOSITORY=${{ github.repository }}
+            BUILD_DATE=${{ steps.meta.outputs.build_date }}
+            IMAGE=${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
           tags: |
             ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
             ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}

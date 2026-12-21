@@ -1,0 +1,79 @@
+# Build da imagem do job e push no ECR ded-ai-dlh-ingest.
+# Roda quando o código ou a imagem mudam na branch principal, ou manualmente.
+#
+# O job definition do AWS Batch (jd_<job>) usa a tag "latest" e cada job submetido
+# pelo Airflow baixa a imagem de novo: não há serviço para reiniciar.
+#
+# Variável do repositório (Settings → Secrets and variables → Actions → Variables):
+#   AWS_ROLE_ARN = arn:aws:iam::<conta>:role/ded-ai-dlh-github-ingest
+name: image
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - src/**
+      - pyproject.toml
+      - requirements.txt
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: image
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: ded-ai-dlh-ingest
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Mostra o "sub" do token: é o valor que a trust policy da role precisa aceitar.
+      - name: identidade do token OIDC
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            const c = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+            core.info(`sub: ${c.sub}`);
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: build e push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: resumo
+        run: |
+          {
+            echo "### Imagem publicada"
+            echo "- \`${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:latest\`"
+            echo "- \`${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

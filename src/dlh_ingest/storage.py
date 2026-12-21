@@ -35,6 +35,10 @@ class Sink(Protocol):
 
     def put_stream(self, key: str, chunks: Iterable[bytes], *, version: str, source_url: str) -> int: ...
 
+    def read_text(self, key: str) -> str | None: ...
+
+    def write_text(self, key: str, text: str) -> None: ...
+
 
 class IterStream(io.RawIOBase):
     """Expõe um iterador de bytes como arquivo legível (para upload_fileobj sem disco)."""
@@ -99,6 +103,22 @@ class S3Sink:
         )
         return stream.bytes_read
 
+    def read_text(self, key: str) -> str | None:
+        from botocore.exceptions import ClientError
+
+        try:
+            body = self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                return None
+            raise
+        return body.decode("utf-8")
+
+    def write_text(self, key: str, text: str) -> None:
+        self.s3.put_object(
+            Bucket=self.bucket, Key=key, Body=text.encode("utf-8"), ContentType="application/json"
+        )
+
 
 class LocalSink:
     """Grava em disco, com um <arquivo>.meta.json ao lado guardando a versão da origem."""
@@ -131,6 +151,15 @@ class LocalSink:
         meta = path.with_name(path.name + ".meta.json")
         meta.write_text(json.dumps({VERSION_KEY: version, URL_KEY: source_url}), encoding="utf-8")
         return written
+
+    def read_text(self, key: str) -> str | None:
+        path = self._path(key)
+        return path.read_text(encoding="utf-8") if path.exists() else None
+
+    def write_text(self, key: str, text: str) -> None:
+        path = self._path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
 
 def build_sink(settings) -> Sink:

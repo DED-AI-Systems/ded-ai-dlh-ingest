@@ -36,6 +36,35 @@ WebDAV, `id`/`last_modified` no CKAN). Se a versão não mudou, o arquivo é pul
 o Airflow pode rodar o job todo dia: o CNPJ só baixa quando sai um mês novo.
 `--force` regrava mesmo assim.
 
+### Manifesto da partição
+
+Cada partição da landing tem um `_manifest.json`
+(`<fonte>/<entidade>/dt=YYYY-MM-DD/_manifest.json`) com a origem, a versão, o tamanho e
+qual execução gravou cada arquivo:
+
+```json
+{
+  "fonte": "rfb", "entidade": "cnpj_cnaes", "dt": "2026-12-01",
+  "source": "rfb_cnpj",
+  "updated_at": "2026-12-21T20:01:43+00:00",
+  "batch_id": "<ID do job no AWS Batch>",
+  "files": {
+    "Cnaes.zip": {
+      "version": "f949685510cb5b9951416f252e35c051:22078",
+      "size": 22078,
+      "source_url": "https://arquivos.receitafederal.gov.br/.../2026-12/Cnaes.zip",
+      "ingested_at": "2026-12-21T20:01:43+00:00",
+      "batch_id": "<ID do job no AWS Batch>"
+    }
+  }
+}
+```
+
+Ele só é regravado quando algum arquivo da partição muda (ou ainda não existe). Arquivos
+que já estavam na landing antes do manifesto entram com `ingested_at` e `batch_id` nulos.
+O refine ignora arquivos que começam com `_` e grava o próprio `_manifest.json` no bronze,
+com o `batch_id` dele: os dois juntos dão a rastreabilidade da fonte até o bronze.
+
 Os downloads vão direto para o S3 em streaming (upload multipart), sem passar pelo disco
 do job: o `Estabelecimentos0.zip` tem mais de 2 GB e cabe num job de 1 GB de memória.
 
@@ -55,6 +84,7 @@ src/dlh_ingest/
 ├── config.py               # variáveis de ambiente
 ├── http.py                 # cliente httpx + retry com backoff
 ├── runner.py               # planeja → pula o que não mudou → baixa → grava
+├── manifest.py             # _manifest.json por partição da landing
 ├── storage.py              # S3Sink (produção) e LocalSink (desenvolvimento)
 └── sources/
     ├── base.py             # contrato Source / DownloadItem

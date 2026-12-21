@@ -10,7 +10,9 @@ streaming, retry, upload). Para criar uma integração nova:
 
 from __future__ import annotations
 
+import os
 import re
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import date
@@ -41,6 +43,8 @@ class RunContext:
     # Referência opcional da execução: "YYYY-MM" para fontes mensais.
     ref: str | None = None
     entities: list[str] = field(default_factory=list)
+    # ID da execução gravado nos manifestos: o job do AWS Batch ou um UUID local.
+    batch_id: str = field(default_factory=lambda: os.environ.get("AWS_BATCH_JOB_ID") or uuid.uuid4().hex)
 
 
 class Source(ABC):

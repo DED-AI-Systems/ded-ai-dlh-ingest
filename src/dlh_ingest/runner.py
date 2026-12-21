@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from dlh_ingest.http import with_retry
+from dlh_ingest.manifest import ItemOutcome, update_manifests
 from dlh_ingest.sources.base import DownloadItem, RunContext, Source
 from dlh_ingest.storage import Sink, landing_key
 
@@ -25,6 +26,7 @@ class SourceResult:
     written: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     failed: dict[str, str] = field(default_factory=dict)
+    manifests: list[str] = field(default_factory=list)
     bytes: int = 0
     seconds: float = 0.0
     error: str | None = None
@@ -41,6 +43,7 @@ class SourceResult:
             "written": len(self.written),
             "skipped": len(self.skipped),
             "failed": self.failed,
+            "manifests": len(self.manifests),
             "bytes": self.bytes,
             "seconds": round(self.seconds, 1),
             "error": self.error,
@@ -93,6 +96,7 @@ def run_source(
         return result
 
     result.planned = len(items)
+    outcomes: list[ItemOutcome] = []
     for item in items:
         key = landing_key(item.fonte, item.entidade, item.dt, item.filename)
         if dry_run:
@@ -104,11 +108,19 @@ def run_source(
             log.exception("falha em %s", key)
             result.failed[key] = f"{type(exc).__name__}: {exc}"
             continue
+        outcomes.append(ItemOutcome(item, written))
         if written is None:
             result.skipped.append(key)
         else:
             result.written.append(key)
             result.bytes += written
+
+    if outcomes:
+        try:
+            result.manifests = update_manifests(sink, outcomes, source=source.name, batch_id=ctx.batch_id)
+        except Exception as exc:
+            log.exception("falha ao gravar os manifestos de %s", source.name)
+            result.failed["_manifest.json"] = f"{type(exc).__name__}: {exc}"
 
     result.seconds = time.monotonic() - started
     return result

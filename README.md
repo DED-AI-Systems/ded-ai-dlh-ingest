@@ -25,9 +25,17 @@ flowchart LR
 | `rfb_cnpj` | Receita Federal, dados abertos do CNPJ (`arquivos.receitafederal.gov.br`, pasta `Dados/Cadastros/CNPJ/<YYYY-MM>`) | mensal, ~8 GB | `rfb/cnpj_<entidade>/dt=<YYYY-MM-01>/<Arquivo>.zip` |
 | `ccee_consumo_horario` | Dados Abertos CCEE, dataset `consumo_horario_perfil_agente` | mensal (reconfere os 3 últimos) | `ccee/consumo_horario_perfil_agente/dt=<YYYY-MM-01>/<recurso>.csv.gz` |
 | `aneel_tarifas` | Dados Abertos ANEEL, dataset `tarifas-distribuidoras-energia-eletrica` | snapshot (dt = data da atualização na ANEEL) | `aneel/tarifas_homologadas_distribuidoras/dt=<data>/<arquivo>.csv` |
+| `pgfn_divida_ativa` | PGFN, dívida ativa da União (`dadosabertos.pgfn.gov.br/<AAAA>_trimestre_<NN>`): sistemas SIDA (não previdenciário), previdenciário e FGTS | trimestral, ~1,5 GB | `pgfn/divida_ativa_<sistema>/dt=<AAAA-MM-01>/<Arquivo>.zip` (dt = último mês do trimestre) |
 
 Entidades do CNPJ: `empresas`, `estabelecimentos`, `socios`, `simples`, `cnaes`,
 `motivos`, `municipios`, `naturezas`, `paises`, `qualificacoes`.
+
+Dívida ativa (`pgfn_divida_ativa`): os débitos com a Receita que não são pagos são inscritos
+em dívida ativa da União pela PGFN, que publica a base a cada trimestre. Entidades:
+`nao_previdenciario` (SIDA, ~1,4 GB), `previdenciario` e `fgts`. Cada ZIP traz CSVs latin1
+com `;` e cabeçalho, com pessoa física e jurídica juntas (coluna `TIPO_PESSOA`) e CPF
+parcialmente mascarado pela PGFN. A landing guarda o arquivo oficial; o recorte de pessoa
+física é do refine. `--ref` aceita `2026-T3` ou um mês do trimestre (`2026-09`).
 
 ### Idempotência
 
@@ -112,7 +120,8 @@ src/dlh_ingest/
     ├── ckan.py             # cliente da Action API do CKAN
     ├── rfb_cnpj.py
     ├── ccee_consumo_horario.py
-    └── aneel_tarifas.py
+    ├── aneel_tarifas.py
+    └── pgfn_divida_ativa.py
 .github/workflows/
 ├── ci.yml                  # ruff + pytest + build da imagem (sem AWS)
 └── image.yml               # build e push no ECR ded-ai-dlh-ingest (latest e <sha>)
@@ -124,6 +133,7 @@ src/dlh_ingest/
 dlh-ingest list
 dlh-ingest run --all                                   # CMD da imagem
 dlh-ingest run --source rfb_cnpj --ref 2026-11 --entity empresas --entity socios
+dlh-ingest run --source pgfn_divida_ativa --ref 2026-T3 --entity fgts
 dlh-ingest run --source aneel_tarifas --dry-run
 ```
 
@@ -150,6 +160,7 @@ deploy.
 | `RFB_CNPJ_SHARE_TOKEN` | `/ded-ai-dlh/ingest/rfb-cnpj-share-token` | `gn672Ad4CF8N6TK` | token do compartilhamento público da RFB |
 | `CCEE_MONTHS_BACK` | `/ded-ai-dlh/ingest/ccee-months-back` | `3` | quantos meses recentes da CCEE reconferir |
 | `ANEEL_TARIFAS_FORMAT` | `/ded-ai-dlh/ingest/aneel-tarifas-format` | `CSV` | `CSV` ou `PARQUET` |
+| `PGFN_DIVIDA_ATIVA_ENTITIES` | `/ded-ai-dlh/ingest/pgfn-divida-ativa-entities` | `*` (todas) | sistemas da dívida ativa: `nao_previdenciario`, `previdenciario`, `fgts` |
 
 O SSM não aceita valor vazio, por isso `*` significa "sem filtro". Para mudar um valor,
 altere `ingest_config` no `variables.tf` da stack e aplique (ou, para um teste rápido,

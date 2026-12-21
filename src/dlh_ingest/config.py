@@ -78,6 +78,7 @@ class Settings:
     rfb_cnpj_entities: list[str] = field(default_factory=list)
     ccee_months_back: int = 3
     aneel_tarifas_format: str = "CSV"
+    pgfn_divida_ativa_entities: list[str] = field(default_factory=list)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -95,4 +96,5 @@ class Settings:
             rfb_cnpj_entities=_list("RFB_CNPJ_ENTITIES"),
             ccee_months_back=_int("CCEE_MONTHS_BACK", 3),
             aneel_tarifas_format=os.environ.get("ANEEL_TARIFAS_FORMAT", "CSV").upper(),
+            pgfn_divida_ativa_entities=_list("PGFN_DIVIDA_ATIVA_ENTITIES"),
         )

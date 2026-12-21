@@ -87,7 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
         dest="sources",
         help="fonte a executar; pode repetir",
     )
-    run.add_argument("--ref", help="referência YYYY-MM para fontes mensais (rfb_cnpj, ccee_consumo_horario)")
+    run.add_argument(
+        "--ref",
+        help="referência YYYY-MM (rfb_cnpj, ccee_consumo_horario) ou AAAA-Tn (pgfn_divida_ativa)",
+    )
     run.add_argument(
         "--entity",
         action="append",

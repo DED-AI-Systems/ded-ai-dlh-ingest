@@ -18,6 +18,7 @@ from datetime import date, datetime
 
 from dlh_ingest.sources.base import DownloadItem, RunContext, Source
 from dlh_ingest.sources.ckan import CkanClient
+from dlh_ingest.timeutil import to_local, today
 
 log = logging.getLogger(__name__)
 
@@ -29,8 +30,9 @@ RESOURCE_PREFIX = "tarifas-homologadas-distribuidoras-energia-eletrica"
 def _updated_on(res: dict) -> date:
     stamp = res.get("last_modified") or res.get("metadata_modified") or res.get("created")
     if not stamp:
-        return date.today()
-    return datetime.fromisoformat(stamp).date()
+        return today()
+    # O CKAN grava em UTC (sem fuso): a data da partição é a de Brasília.
+    return to_local(datetime.fromisoformat(stamp)).date()
 
 
 class AneelTarifas(Source):

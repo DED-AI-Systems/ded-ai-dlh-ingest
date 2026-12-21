@@ -143,3 +143,29 @@ def test_aneel_picks_format(make_ctx, settings):
     assert item.filename == "tarifas-homologadas-distribuidoras-energia-eletrica.csv"
     assert item.dt == date(2026, 12, 18)
     assert item.version == "csv:2026-12-18T10:11:12.123456:123"
+
+
+def test_aneel_dt_uses_brasilia_date(make_ctx):
+    # 01:30 UTC de 21/12 ainda é 20/12 em Brasília (22:30, UTC-3).
+    base = "https://dadosabertos.aneel.gov.br/dataset/x/resource"
+    resources = [
+        {
+            "id": "csv",
+            "name": "tarifas-homologadas-distribuidoras-energia-eletrica.csv",
+            "format": "CSV",
+            "url": f"{base}/2/download/t.csv",
+            "last_modified": "2026-12-21T01:30:00",
+            "size": 1,
+        },
+    ]
+    [item] = AneelTarifas().plan(make_ctx(lambda r: ckan_response(resources)))
+    assert item.dt == date(2026, 12, 20)
+
+
+def test_timeutil_is_utc_minus_3():
+    from datetime import UTC, datetime
+
+    from dlh_ingest.timeutil import now, to_local
+
+    assert now().utcoffset().total_seconds() == -3 * 3600
+    assert to_local(datetime(2026, 12, 21, 20, 0, tzinfo=UTC)).isoformat() == "2026-12-21T17:00:00-03:00"

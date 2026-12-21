@@ -7,7 +7,7 @@ _manifest.json do bronze (refine), dá rastreabilidade ponta a ponta sem depende
     {
       "fonte": "rfb", "entidade": "cnpj_empresas", "dt": "2026-12-01",
       "source": "rfb_cnpj",
-      "updated_at": "2026-12-21T08:31:02+00:00",
+      "updated_at": "2026-12-21T05:31:02-03:00",
       "batch_id": "<último job que alterou a partição>",
       "files": {
         "Empresas0.zip": {
@@ -27,10 +27,10 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from dlh_ingest.sources.base import DownloadItem
 from dlh_ingest.storage import Sink
+from dlh_ingest.timeutil import now as local_now
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def update_manifests(sink: Sink, outcomes: list[ItemOutcome], *, source: str, ba
     for outcome in outcomes:
         by_partition.setdefault(partition_prefix(outcome.item), []).append(outcome)
 
-    now = datetime.now(UTC).isoformat()
+    now = local_now().isoformat()  # UTC-3, ex.: 2026-12-21T17:07:00.123456-03:00
     written_keys = []
     for prefix, group in sorted(by_partition.items()):
         key = prefix + MANIFEST

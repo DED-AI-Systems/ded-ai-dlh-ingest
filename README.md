@@ -46,21 +46,23 @@ qual execução gravou cada arquivo:
 {
   "fonte": "rfb", "entidade": "cnpj_cnaes", "dt": "2026-12-01",
   "source": "rfb_cnpj",
-  "updated_at": "2026-12-21T20:01:43+00:00",
+  "updated_at": "2026-12-21T17:01:43-03:00",
   "batch_id": "<ID do job no AWS Batch>",
   "files": {
     "Cnaes.zip": {
       "version": "f949685510cb5b9951416f252e35c051:22078",
       "size": 22078,
       "source_url": "https://arquivos.receitafederal.gov.br/.../2026-12/Cnaes.zip",
-      "ingested_at": "2026-12-21T20:01:43+00:00",
+      "ingested_at": "2026-12-21T17:01:43-03:00",
       "batch_id": "<ID do job no AWS Batch>"
     }
   }
 }
 ```
 
-Ele só é regravado quando algum arquivo da partição muda (ou ainda não existe). Arquivos
+Ele só é regravado quando algum arquivo da partição muda (ou ainda não existe).
+Todos os horários (manifesto e logs) ficam em horário de Brasília (UTC-3, `America/Sao_Paulo`),
+mesmo com o container rodando em UTC; `DLH_TIMEZONE` muda o fuso. Arquivos
 que já estavam na landing antes do manifesto entram com `ingested_at` e `batch_id` nulos.
 O refine ignora arquivos que começam com `_` e grava o próprio `_manifest.json` no bronze,
 com o `batch_id` dele: os dois juntos dão a rastreabilidade da fonte até o bronze.

@@ -142,6 +142,7 @@ def test_partition_manifests(make_ctx, tmp_path):
     assert set(m["files"]) == {"a.zip", "b.zip"}
     assert m["files"]["a.zip"]["version"] == "v1" and m["files"]["a.zip"]["size"] == PAYLOAD_SIZE
     assert m["files"]["a.zip"]["source_url"] == "https://origem/a.zip"
+    assert m["updated_at"].endswith("-03:00") and m["files"]["a.zip"]["ingested_at"].endswith("-03:00")
     first_ingested = m["files"]["b.zip"]["ingested_at"]
 
     # Nada mudou: nenhum manifesto regravado.

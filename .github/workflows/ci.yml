@@ -12,24 +12,44 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hub_teste
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.15"
+          python-version: "3.14"
           cache: pip
 
+      # Pacote do DED AI Hub (comando "hub"): mesmo commit que a imagem usaria (main).
+      # Repositório privado: segredo HUB_REPO_TOKEN (token só de leitura do ded-ai-dlh-hub).
+      - uses: actions/checkout@v4
+        with:
+          repository: DED-AI-Systems/ded-ai-dlh-hub
+          path: _hub
+          token: ${{ secrets.HUB_REPO_TOKEN || github.token }}
+
       - name: instalar
-        run: pip install -e ".[dev]"
+        run: pip install -e "./_hub/backend[bancos]" -e ".[dev]"
 
       - name: ruff
         run: |
-          ruff check .
-          ruff format --check .
+          ruff check src tests
+          ruff format --check src tests
 
-      - name: pytest
-        run: pytest -q
+      - name: pytest (com o banco do Hub num Postgres de teste)
+        env:
+          HUB_TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/hub_teste
+          HUB_REPO: ${{ github.workspace }}/_hub
+        run: pytest -q --ignore=_hub
 
   docker:
     runs-on: ubuntu-latest
@@ -45,9 +65,13 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
+          secrets: |
+            github_token=${{ secrets.HUB_REPO_TOKEN }}
           tags: dlh-ingest:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: smoke test
-        run: docker run --rm dlh-ingest:ci dlh-ingest list
+        run: |
+          docker run --rm dlh-ingest:ci dlh-ingest list
+          docker run --rm dlh-ingest:ci dlh-ingest hub --help

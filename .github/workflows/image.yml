@@ -69,7 +69,11 @@ jobs:
           platforms: linux/amd64
           push: true
           provenance: false
+          # Pacote do DED AI Hub instalado do GitHub (repositório privado: token só de leitura).
+          secrets: |
+            github_token=${{ secrets.HUB_REPO_TOKEN }}
           build-args: |
+            HUB_REF=${{ vars.HUB_REF || 'main' }}
             GIT_COMMIT=${{ github.sha }}
             GIT_REF=${{ github.ref_name }}
             GIT_REPOSITORY=${{ github.repository }}

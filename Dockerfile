@@ -1,7 +1,8 @@
 # Imagem do job ded-ai-dlh-ingest (fonte → landing).
-# Base oficial pelo ECR Public (sem limite de pulls do Docker Hub), Python 3.15.
-# Fixe a versão: um rebuild não deve trocar o Python sem querer.
-ARG PYTHON_VERSION=3.15
+# Base oficial pelo ECR Public (sem limite de pulls do Docker Hub), Python 3.14.
+# 3.14 e não 3.15: os drivers dos bancos das conexões do Hub (MySQL, SQL Server, Oracle) ainda
+# não têm wheel para 3.15. Fixe a versão: um rebuild não deve trocar o Python sem querer.
+ARG PYTHON_VERSION=3.14
 
 # ---- build: instala as dependências travadas num venv ----
 FROM public.ecr.aws/docker/library/python:${PYTHON_VERSION}-slim AS build
@@ -17,6 +18,19 @@ WORKDIR /src
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# Conexões do DED AI Hub (dlh-ingest hub): pacote do Hub com os conectores e os drivers dos bancos.
+# HUB_REF = branch, tag ou commit do ded-ai-dlh-hub. Repositório privado: o workflow passa um token
+# só de leitura como secret de build (id=github_token); nada fica gravado na imagem.
+ARG HUB_REF=main
+RUN apt-get update && apt-get install -y --no-install-recommends git gcc freetds-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=secret,id=github_token \
+    if [ -s /run/secrets/github_token ]; then \
+      git config --global url."https://x-access-token:$(cat /run/secrets/github_token)@github.com/".insteadOf "https://github.com/"; \
+    fi \
+    && pip install "ded-ai-dlh-hub[bancos] @ git+https://github.com/DED-AI-Systems/ded-ai-dlh-hub.git@${HUB_REF}#subdirectory=backend" \
+    && rm -f /root/.gitconfig
+
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install --no-deps .
@@ -28,6 +42,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH
 
+# libsybdb5: runtime do driver de SQL Server das conexões do Hub.
+RUN apt-get update && apt-get install -y --no-install-recommends libsybdb5 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /opt/venv /opt/venv
 
 # Rastreabilidade: o GitHub Actions passa commit, branch, repositório, data e imagem.
@@ -54,4 +70,5 @@ WORKDIR /tmp
 
 # Padrão da task ECS: todas as fontes (ou só as de INGEST_SOURCES).
 # O Airflow pode sobrescrever: ["dlh-ingest", "run", "--source", "rfb_cnpj"]
+# ou, nas conexões do Hub:      ["dlh-ingest", "hub", "--execucao", "<uuid>"]
 CMD ["dlh-ingest", "run", "--all"]

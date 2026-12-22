@@ -4,6 +4,7 @@
     dlh-ingest run --all                       # padrão da imagem (CMD)
     dlh-ingest run --source rfb_cnpj --ref 2026-11 --entity empresas --entity socios
     dlh-ingest run --source aneel_tarifas --dry-run
+    dlh-ingest hub --execucao <uuid>           # conexão do DED AI Hub (lê o banco do Hub)
 
 Localmente, as variáveis vêm do .env da pasta atual (veja .env.example).
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 
 from dlh_ingest import __version__
@@ -100,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--force", action="store_true", help="regrava mesmo se a origem não mudou")
     run.add_argument("--dry-run", action="store_true", help="só mostra o que seria baixado")
+
+    hub = sub.add_parser("hub", help="ingere uma execução de conexão do DED AI Hub (lê o banco do Hub)")
+    hub.add_argument("--execucao", required=True, help="id da execução no Hub (o Airflow passa)")
+    tentativa = int(os.environ.get("AIRFLOW_TRY_NUMBER") or 1)
+    hub.add_argument("--tentativa", type=int, default=tentativa, help=argparse.SUPPRESS)
     return parser
 
 
@@ -115,6 +122,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     settings = Settings.from_env()
+    if args.command == "hub":
+        if not os.environ.get("HUB_DATABASE_URL"):
+            log.error("defina HUB_DATABASE_URL (banco do Hub, role hub_pipeline)")
+            return 2
+        from dlh_ingest.hub import run_hub
+
+        return run_hub(args.execucao, build_sink(settings), tentativa=args.tentativa)
+
     names = args.sources or settings.enabled_sources or sorted(SOURCES)
     unknown = [n for n in names if n not in SOURCES]
     if unknown:

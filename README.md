@@ -240,3 +240,13 @@ aws ecr get-login-password | docker login --username AWS --password-stdin $repo.
 docker build -t "${repo}:latest" .
 docker push "${repo}:latest"
 ```
+
+## Conexões do DED AI Hub
+
+`dlh-ingest hub --execucao <uuid>`: lê a conexão, a fonte e as credenciais no banco do Hub, aplica a LGPD e grava Parquet na landing (`hub/<org>/<conexão>/<stream>/dt=.../run=.../`). O Airflow chama este comando nas DAGs `hub_*`, geradas do banco do Hub
+(ver ded-ai-dlh-airflow). Precisa de `HUB_DATABASE_URL` (role `hub_pipeline`, do SSM) e do
+pacote do Hub, que a imagem instala do GitHub (`HUB_REF`; segredo `HUB_REPO_TOKEN` no repositório,
+token só de leitura do ded-ai-dlh-hub). Cada etapa aparece no painel em Processos, com linhas,
+log e erro.
+
+Testes: `HUB_TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/hub_teste HUB_REPO=../ded-ai-dlh-hub pytest`

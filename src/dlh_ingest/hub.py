@@ -88,6 +88,7 @@ def run_hub(execucao_id: str, sink: Sink, *, tentativa: int = 1) -> int:
     """Executa a etapa ingest de uma execução do Hub. Código de saída: 0 ok/pulado, 1 erro."""
     from hub.connectors.base import ConnectorError, StreamSpec, arrow_type_name
     from hub.db import session_scope
+    from hub.engine.frescor import Frescor
     from hub.engine.runner import build_source, check_organization, org_salt
     from hub.governance import pii
     from hub.models import EstadoStream
@@ -141,6 +142,7 @@ def run_hub(execucao_id: str, sink: Sink, *, tentativa: int = 1) -> int:
                     detected: dict[str, str] = {}
                     applied: dict[str, str] = {}
                     new_state = None
+                    frescor = Frescor(spec.cursor)
                     desde = f" a partir de {before}" if before else ""
                     log.info("[%s] lendo (%s)%s", spec.name, spec.sync_mode, desde)
                     for batch in source.read(spec, before):
@@ -149,6 +151,7 @@ def run_hub(execucao_id: str, sink: Sink, *, tentativa: int = 1) -> int:
                         table = batch.table
                         if table.num_columns == 0 or table.num_rows == 0:
                             continue
+                        frescor.observar(table)  # antes da LGPD: a coluna de data pode sair na política
                         if not detected:
                             detected = pii.detect(table)
                             if detected:
@@ -163,6 +166,7 @@ def run_hub(execucao_id: str, sink: Sink, *, tentativa: int = 1) -> int:
                         applied.update(now_applied)
                         files.add(table)
                     files.flush()
+                    fresco = frescor.resultado()
 
                     manifest = {
                         "manifest_version": "1.0",
@@ -185,6 +189,7 @@ def run_hub(execucao_id: str, sink: Sink, *, tentativa: int = 1) -> int:
                         "dt": dt,
                         "written_at": now().isoformat(),
                         "state": {"before": before, "after": new_state},
+                        "freshness": fresco,
                         "contract": {
                             "schema": [
                                 {
@@ -221,6 +226,7 @@ def run_hub(execucao_id: str, sink: Sink, *, tentativa: int = 1) -> int:
                         "local": sink.describe(folder),
                         "pii": {k: {"tipo": detected[k], "politica": v} for k, v in applied.items()},
                         "estado": new_state,
+                        "frescor": fresco,
                     }
                     log.info("[%s] %d linhas em %d arquivo(s)", spec.name, files.rows, len(files.files))
         except Exception:

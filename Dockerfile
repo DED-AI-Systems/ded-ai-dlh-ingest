@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git gcc freetds
     && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=secret,id=github_token \
     if [ -s /run/secrets/github_token ]; then \
-      git config --global url."https://x-access-token:$(cat /run/secrets/github_token)@github.com/".insteadOf "https://github.com/"; \
+      git config --global url."https://x-access-token:$(tr -d '[:space:]' < /run/secrets/github_token)@github.com/".insteadOf "https://github.com/"; \
     fi \
     && pip install "ded-ai-dlh-hub[bancos] @ git+https://github.com/DED-AI-Systems/ded-ai-dlh-hub.git@${HUB_REF}#subdirectory=backend" \
     && rm -f /root/.gitconfig
